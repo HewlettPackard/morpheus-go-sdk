@@ -51,6 +51,9 @@ type Task struct {
 		Port                      string `json:"port"`
 		OperationalWorkflowId     string `json:"operationalWorkflowId"`
 		OperationalWorkflowName   string `json:"operationalWorkflowName"`
+		IfOperationalWorkflowId   string `json:"ifOperationalWorkflowId"`
+        ElseOperationalWorkflowId string `json:"elseOperationalWorkflowId"`
+        ConditionalScript         string `json:"conditionalScript"`
 		WebBody                   string `json:"webBody"`
 		WebUrl                    string `json:"webUrl"`
 		WebUser                   string `json:"webUser"`
