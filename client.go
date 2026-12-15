@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"sort"
 	"strings"
 	"time"
 
@@ -338,18 +339,7 @@ func (client *Client) Execute(req *Request) (*Response, error) {
 
 	// determine success and set err accordingly
 	if !resp.Success {
-		err = fmt.Errorf("API returned HTTP %d", resp.StatusCode)
-		// try to parse the result as a standard result to get success info
-		var standardResult StandardResult
-		standardResultParseErr := json.Unmarshal(resp.Body, &standardResult)
-		if standardResultParseErr != nil {
-			// failed to parse body as standard result json
-			// err = standardResultParseErr
-		} else {
-			if standardResult.Message != "" {
-				err = errors.New(standardResult.Message)
-			}
-		}
+		err = apiError(resp.StatusCode, resp.Body)
 	}
 	// resp.Error = err
 	// RestyResponse is a the underlying resty object,
@@ -402,6 +392,80 @@ func (client *Client) Execute(req *Request) (*Response, error) {
 	client.incrementRequests(req, resp)
 
 	return resp, err
+}
+
+// apiError builds the error for a failed response from what the body says:
+// its msg, followed by each entry of its errors, which is where the API puts
+// the reason a request was refused. A body that is not JSON gives the HTTP
+// status alone.
+func apiError(statusCode int, body []byte) error {
+	message := fmt.Sprintf("API returned HTTP %d", statusCode)
+	var result struct {
+		Message string          `json:"msg"`
+		Errors  json.RawMessage `json:"errors"`
+	}
+	if json.Unmarshal(body, &result) != nil {
+		return errors.New(message)
+	}
+	if result.Message != "" {
+		message = result.Message
+	}
+	var reasons []string
+	for _, reason := range errorReasons(result.Errors) {
+		if !strings.Contains(message, reason) {
+			reasons = append(reasons, reason)
+		}
+	}
+	if len(reasons) > 0 {
+		message += ": " + strings.Join(reasons, "; ")
+	}
+	return errors.New(message)
+}
+
+// errorReasons renders an errors value as "field: reason" entries in field
+// order, a list as its items. A reason that is not a string is rendered as
+// JSON rather than dropped.
+func errorReasons(raw json.RawMessage) []string {
+	var reasons []string
+	var byField map[string]json.RawMessage
+	if json.Unmarshal(raw, &byField) == nil {
+		fields := make([]string, 0, len(byField))
+		for field := range byField {
+			fields = append(fields, field)
+		}
+		sort.Strings(fields)
+		for _, field := range fields {
+			if reason := errorReason(byField[field]); reason != "" {
+				reasons = append(reasons, field+": "+reason)
+			}
+		}
+		return reasons
+	}
+	var list []json.RawMessage
+	if json.Unmarshal(raw, &list) == nil {
+		for _, item := range list {
+			if reason := errorReason(item); reason != "" {
+				reasons = append(reasons, reason)
+			}
+		}
+		return reasons
+	}
+	if reason := errorReason(raw); reason != "" {
+		reasons = append(reasons, reason)
+	}
+	return reasons
+}
+
+func errorReason(raw json.RawMessage) string {
+	var reason string
+	if json.Unmarshal(raw, &reason) == nil {
+		return reason
+	}
+	var compact bytes.Buffer
+	if json.Compact(&compact, raw) != nil || compact.String() == "null" {
+		return ""
+	}
+	return compact.String()
 }
 
 func (client *Client) Get(req *Request) (*Response, error) {

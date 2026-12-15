@@ -3,6 +3,7 @@
 NOTES:
 
 * Add support for HPE VM Essentials host maintenance and placement
+* Include the API's `errors` reasons in the error a failed request returns, and keep its `msg` when `errors` holds values that are not strings
 
 ## 0.5.1 (September 10, 2024)
 

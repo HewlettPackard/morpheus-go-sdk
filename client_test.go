@@ -104,6 +104,69 @@ func TestInsecureTLS(t *testing.T) {
 	assertResponse(t, resp, err)
 }
 
+func TestExecuteErrorIncludesReasons(t *testing.T) {
+	tests := []struct {
+		name   string
+		status int
+		body   string
+		want   string
+	}{
+		{
+			name:   "msg and errors",
+			status: http.StatusBadRequest,
+			body:   `{"success":false,"msg":"Failed to create instance","errors":{"volume":"Selected datastore 'local' has insufficient free space"}}`,
+			want:   "Failed to create instance: volume: Selected datastore 'local' has insufficient free space",
+		},
+		{
+			name:   "errors in field order",
+			status: http.StatusBadRequest,
+			body:   `{"success":false,"msg":"Invalid","errors":{"name":"is required","layout":"not found"}}`,
+			want:   "Invalid: layout: not found; name: is required",
+		},
+		{
+			name:   "errors that are not all strings",
+			status: http.StatusBadRequest,
+			body:   `{"success":false,"msg":"Invalid","errors":{"volumes":[{"size":"too small"}],"name":"is required"}}`,
+			want:   `Invalid: name: is required; volumes: [{"size":"too small"}]`,
+		},
+		{
+			name:   "errors without msg",
+			status: http.StatusBadRequest,
+			body:   `{"success":false,"errors":{"name":"is required"}}`,
+			want:   "API returned HTTP 400: name: is required",
+		},
+		{
+			name:   "reason already in msg",
+			status: http.StatusBadRequest,
+			body:   `{"success":false,"msg":"name is required","errors":["name is required"]}`,
+			want:   "name is required",
+		},
+		{
+			name:   "body that is not JSON",
+			status: http.StatusBadGateway,
+			body:   `<html>Bad Gateway</html>`,
+			want:   "API returned HTTP 502",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			server := httptest.NewServer(
+				http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+					w.Header().Set("Content-Type", "application/json")
+					w.WriteHeader(tt.status)
+					fmt.Fprint(w, tt.body)
+				}))
+			defer server.Close()
+
+			client := morpheus.NewClient(server.URL)
+			_, err := client.Execute(&morpheus.Request{Method: "POST", Path: "/api/instances"})
+			if err == nil || err.Error() != tt.want {
+				t.Fatalf("Expected error [%v], got [%v]", tt.want, err)
+			}
+		})
+	}
+}
+
 // getTestClient returns a Client that is shared between all tests.
 // It is configured via the following environment variables.
 // MORPHEUS_TEST_URL - Morpheus Appliance URL
